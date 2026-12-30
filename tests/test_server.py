@@ -223,13 +223,18 @@ class MiniFlashApiTests(unittest.TestCase):
         # Unknown option
         status, data, _, _ = self.json_req("POST", "/api/generate", {"key": "D798", "options": dict(FAST_OPTS, nope=True)})
         self.assertEqual(status, 400)
-        # Stripped options: remote KEY/AR and ADC calibration are not accepted at all.
-        for stripped in ({"remote_key_ar": True}, {"remote_key_ar": False}, {"pct_adc_debug": True}):
+        # remote KEY/AR no longer exists in the engine; ADC calibration is stripped.
+        for unknown_opt in ({"remote_key_ar": True}, {"remote_key_ar": False}):
             status, data, _, _ = self.json_req("POST", "/api/generate", {
-                "key": "D798", "options": dict(FAST_OPTS, **stripped),
+                "key": "D798", "options": dict(FAST_OPTS, **unknown_opt),
             })
-            self.assertEqual(status, 400, stripped)
-            self.assertIn("剥离", data["error"])
+            self.assertEqual(status, 400, unknown_opt)
+            self.assertIn("不支持的选项", data["error"])
+        status, data, _, _ = self.json_req("POST", "/api/generate", {
+            "key": "D798", "options": dict(FAST_OPTS, pct_adc_debug=True),
+        })
+        self.assertEqual(status, 400)
+        self.assertIn("剥离", data["error"])
         # Invalid enum value
         status, data, _, _ = self.json_req("POST", "/api/generate", {"key": "D798", "options": dict(FAST_OPTS, min_power="9999")})
         self.assertEqual(status, 400)
@@ -249,7 +254,7 @@ class MiniFlashApiTests(unittest.TestCase):
         self.assertEqual(len(build["sha256"]), 64)
         self.assertEqual(
             build["filename"],
-            "AD100ProII_RF433V1_07_keyD798_noremotark_noauto_min256_no11.bin",
+            "AD100ProII_RF433V1_07_keyD798_noauto_min256_no11.bin",
         )
         self.assertEqual(
             build["sha256"],
@@ -283,15 +288,15 @@ class MiniFlashApiTests(unittest.TestCase):
         self.assertEqual(set(base["options"]), set(DEFAULT_OPTS))
         self.assertEqual(
             base["filename"],
-            "AD100ProII_RF433V1_07_keyD798_noremotark_noauto_min256_no11.bin",
+            "AD100ProII_RF433V1_07_keyD798_noauto_min256_no11.bin",
         )
-        # key_menu14=False removes the local 14th menu; remote is always stripped.
+        # key_menu14=False removes the local 14th menu; remote KEY/AR is no longer in the engine.
         no_menu_opts = dict(FAST_OPTS, key_menu14=False)
         status, data, _ = self.generate(options=no_menu_opts, verify=False)
         self.assertEqual(status, 200, data)
         self.assertEqual(
             data["build"]["filename"],
-            "AD100ProII_RF433V1_07_keyD798_nomenu_noremotark_noauto_min256_no11.bin",
+            "AD100ProII_RF433V1_07_keyD798_nomenu_noauto_min256_no11.bin",
         )
         self.assertNotEqual(data["build"]["sha256"], base["sha256"])
         # AR secret changes fingerprint suffix and K128 data.
@@ -310,7 +315,7 @@ class MiniFlashApiTests(unittest.TestCase):
         self.assertEqual(build["verify"]["failures"], [])
         self.assertGreater(build["verify"]["total"], 100)
         self.assertEqual(build["verify"]["passed"], build["verify"]["total"])
-        self.assertEqual(build["filename"], "AD100ProII_RF433V1_07_keyD798_noremotark.bin")
+        self.assertEqual(build["filename"], "AD100ProII_RF433V1_07_keyD798.bin")
         self.assertEqual(
             build["sha256"],
             "20aa0433986e8909f9c2373c6ebe354a09786dd6938e9a4a3b1d65e04e43ae11",

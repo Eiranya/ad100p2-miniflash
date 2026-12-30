@@ -4,7 +4,7 @@
 
 覆盖：key_menu14 / zoom_auto / badge / overdrive_11 各开/关（16 种）×
 min_power（256 / 512 / 1024 三档）× AR 密钥模式（兼容 16-bit / 独立 128-bit）
-= 96 个组合。远程 KEY/AR 与 ADC 标定按工具边界强制关闭，不参与组合。
+= 96 个组合。远程 KEY/AR 已从引擎删除；ADC 标定按工具边界强制关闭，不参与组合。
 
 在项目根目录运行：
     AD100P2_ORIGINAL_FIRMWARE=/path/to/AD100ProII_RF433V1_07.bin \

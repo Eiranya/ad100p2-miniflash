@@ -478,17 +478,11 @@ AR_RESET_HOOKS = (
      "R1 工厂默认值 0x0800DF3C 尾 pop{{r4,pc}} -> b.w ar_reset_atk（恢复出厂清 AR 告警）"),
 )
 
-# ---- 远程 KEY/AR 开关（0xA9 属性帧 group 0x50/本机组、key 0xE9、value 0/1/2）----
-# key 取未用键 0xE9（既有属性键表 0xB0..0xD5，见 23 号 §1/§2）；公共处理段放在
-# 填充带尾部空闲区 0x08063B12..0x08065000 内（AR_RESET 段之后、TAIL_BASE 之前）。
-REMOTE_KEY = 0xE9
-REMOTE_VA = 0x08063C00
-
 # ---- 焦距 AUTO / 手动锁定（驱动本机射灯的 RF 变焦键 0xB2）----
 # 0x200005E0 在现有 AR/RAM 池末尾之后、0x20000600 之前，原版零初始化（上电=AUTO）。
 ZOOM_LOCK_RAM = 0x200005E0      # byte: 0=AUTO（跟随 0xB2）/ 1=锁定当前手动焦距
 ZOOM_CUR_IDX = 0x20000001       # 原版焦距索引 0..4 = 28/35/50/70/85
-ZOOM_VA = 0x08063D00            # 填充带自建尾段（位于 REMOTE_VA 段之后）
+ZOOM_VA = 0x08063D00            # 填充带自建尾段
 ZOOM_UP_A_VA = ZOOM_VA + 0x000
 ZOOM_UP_B_VA = ZOOM_VA + 0x100
 ZOOM_DOWN_CD_VA = ZOOM_VA + 0x200
@@ -993,14 +987,6 @@ DEVICE = {
                     "AR = 真抗重放（12 B SPECK-64/128 滚动码 + 32-bit MAC + CC2500 白化 + "
                     "密钥频偏，收侧验签/屏蔽重放，重放时主屏徽标转红字 ATK）。"
                     "关掉则不加菜单，私有同步字照常生效。",
-        },
-        {
-            "id": "remote_key_ar",
-            "label": "远程 KEY/AR 属性帧接收",
-            "default": True,
-            "filename_tag": {False: "noremotark"},
-            "desc": "默认启用：允许遥控器（X3-S 等）远程切换本机 KEY/AR 三态（0xA9 属性帧 key=0xE9）；"
-                    "关闭则远程指令不生效，产物与该功能从未存在时逐字节一致",
         },
         {
             "id": "zoom_auto",
@@ -1883,72 +1869,6 @@ def _asm_activate14(f: _Fn, click_va: int) -> None:
     f.push([4, 5, 6], lr=True)                # 70 B5
     f.mov(4, 0)                               # 04 46
     f.bw(FUNNEL_BODY)
-
-
-def _asm_remote_key(f: _Fn, zoom_auto: bool = True) -> None:
-    """tail_remote_key：远程 KEY/AR 开关属性指令处理（0xA9 帧 key=0xE9, value=0/1/2）。
-
-    入口：两个 A9 属性处理器（0x080149A0 / 0x08016024）经 `_DIRECT_RX` 分发段
-    （0x08063300 / 0x08063350）在组校验（0x50 或本机组）通过后按 `key==0xE9`
-    与 `value<=2` 跳入；r0=group、r1=key、r2=value。栈帧仍是处理器 prologue 的
-    `push.w {r4-r11,lr}`，本段只 `push {r4,r5,r6,lr}` 作 AAPCS 局部保存，结尾先
-    pop 回局部帧，再以 `pop.w {r4-r11,pc}` 回到处理器调用者（与两处 epilogue
-    0x08014A34 / 0x080161B4 等价）。
-    动作（与 `_asm_click14` 手动切态同链路，远程帧**幂等**）：
-      0. 读 `STATE_BYTE(0x200005A0)`；与 value 相同 → 直接返回（不写状态、不落盘、
-         不 pack/commit/resync、不蜂鸣、不碰 AR_ATK）；
-      1. `STATE_BYTE(0x200005A0) = value`；
-      2. `KEY_PERSIST_ADDR(0x20000A01) = (OD11_FLAG&1)<<2 | value` →
-         `PACK_FILL_FN(0x0801676C)` → `COMMIT_FN(0x08016738)`；
-      3. `RESYNC_VA(0x08065930)`：按新状态重写两路同步字/PKTLEN/PKTCTRL0/信道，
-         清 `AR_ATK`、置 `AR_RF_READY=1`（新状态当拍生效）。
-      4. `BEEP_START_FN(0x0800CDB8)` 启动原厂提示音引擎（TIM4 CH4 PWM，按
-         settings[+5]=Beep 门控）：count=value+1 / 20 tick 响 / 50 tick 周期。**不写 PA7**
-         （旧版 PA7 脉冲经真机验证是闪光触发，已移除）。三态字节是唯一状态源
-         （0=关 / 1=KEY / 2=AR），value=0 时 AR 引擎随状态字节一起关闭。
-    本段运行在 RX 中断上下文，**不直接调用 LVGL**：主屏徽标由主循环每 tick
-    `badge_poll→badge_apply`（读 STATE_BYTE）在下一拍刷新；菜单第 14 项值标签
-    在下次 `tail_refresh14` 刷新时读 STATE_BYTE 重选文本。
-    未知 value（>2）不进入本段，由分发段按未用键走原路安全返回，不改状态。
-    """
-    f.push([4, 5, 6], lr=True)
-    f.mov(4, 2)                               # r4 = value（外层已校验 0..2）
-    f.load32(5, STATE_BYTE)
-    f.ldrb(6, 5, 0)
-    f.cmp_r(6, 4)
-    f.bcond(_COND_EQ, "ret")                  # 同态：幂等静默返回（零写/零调用/零蜂鸣）
-    f.strb(4, 5, 0)                           # STATE_BYTE = value
-    # 持久化：+0x1D = KEY三态&3 | OD11<<2（与 click14 同一位域）
-    f.load32(5, OD11_FLAG)
-    f.ldrb(6, 5, 0)
-    f.and_i(6, 6, 1)
-    f.lsls_i(6, 6, 2)
-    f.orrs(6, 4)
-    if zoom_auto:
-        f.load32(0, ZOOM_LOCK_RAM)            # 保留焦距锁定标志 bit3
-        f.ldrb(0, 0, 0)
-        f.and_i(0, 0, 1)
-        f.lsls_i(0, 0, 3)
-        f.orrs(6, 0)
-    f.load32(5, KEY_PERSIST_ADDR)
-    f.strb(6, 5, 0)
-    if zoom_auto:
-        f.load32(5, KEY_MAGIC_ADDR)           # +0x0D magic：启用 bit3 锁定解释
-        f.movs(6, KEY_MAGIC_BYTE)
-        f.strb(6, 5, 0)
-    f.bl(PACK_FILL_FN)
-    f.bl(COMMIT_FN)
-    f.bl(RESYNC_VA)
-    # 换态提示音：调原厂提示音引擎（TIM4 CH4 PWM，Beep 门控），不碰 PA7/GPIO。
-    # r4=目标状态 value(0/1/2)，声数 = value+1 -> OFF 1 声 / KEY 2 声 / AR 3 声
-    f.mov(0, 4)
-    f.adds_i(0, BEEP_COUNT_BASE)
-    f.movs(1, BEEP_THRESHOLD)
-    f.movs(2, BEEP_PERIOD)
-    f.bl(BEEP_START_FN)
-    f.label("ret")
-    f.pop([4, 5, 6], lr=True)
-    f.raw(_pop_w([4, 5, 6, 7, 8, 9, 10, 11, 12], pc=True))   # 处理器 epilogue 等价
 
 
 def _asm_sync_dispatch(f: _Fn) -> None:
@@ -3206,9 +3126,9 @@ def _asm_ar_rx_verify(f: _Fn) -> None:
     f.movs(1, antireplay.SECURE_PKTLEN)
     f.bl(CC_READ_FIFO)
     # AR 态只接受 SPECK-64/128 验签帧（含 4 机位滚动窗口 + 防重放）。
-    # 12B 明文远程切换指令不再有免签分支：录制/篡改/重放的 12B 明文帧必定验签失败，
-    # 走下方失败路径（payload 清零、ATK=1、last/cand 不动）；远程指令若要在 AR 态生效，
-    # 必须由发射端用 AR 引擎生成带滚动码与 MAC 的合法签名帧（payload 仍是 [A9,50,E9,val]）。
+    # 12B 明文属性帧没有免签分支：录制/篡改/重放的 12B 明文帧必定验签失败，
+    # 走下方失败路径（payload 清零、ATK=1、last/cand 不动）；属性帧若要在 AR 态生效，
+    # 必须由发射端用 AR 引擎生成带滚动码与 MAC 的合法签名帧。
     f.label("speck")
     # x1 = ROR32(u32[rx+4], 24)
     f.ldr(6, 5, 4)
@@ -4019,19 +3939,8 @@ def _rf_segments(opts):
     f.bx_lr()
     yield _PROFILE_CHANGE, f.finalize()
 
-    # 远程 KEY/AR 接收门控：需要 key_menu14 开启（三态菜单存在）且 remote_key_ar 开启
-    use_remote = bool(opts.get("key_menu14", True)) and bool(opts.get("remote_key_ar", True))
     for site, raw, dest, exit_va in _DIRECT_RX:
         f = _Fn(dest)
-        if use_remote:
-            # 远程 KEY/AR 指令：key=0xE9 且 value<=2 → 公共段（组校验已在进入本段前完成：
-            # 只有 r0==0x50 或 r0==本机组才会到达这里）。其他键/未知 value 保持原分发。
-            f.cmp(1, REMOTE_KEY)
-            f.bcond(_COND_NE, "remote_no")
-            f.cmp(2, 2)
-            f.bcond(_COND_HI, "remote_no")
-            f.bw(REMOTE_VA)
-            f.label("remote_no")
         f.cmp(1, 0xE0)
         f.bcond(_COND_LO, "stock")
         f.cmp(1, 0xE5)
@@ -4053,14 +3962,6 @@ def _rf_segments(opts):
         f.label("consume")
         f.bw(exit_va)
         yield dest, f.finalize()
-
-    # 远程 KEY/AR 公共处理段（仅 key_menu14 且 remote_key_ar 开启时存在；关掉即整段不注入、保持旧行为）
-    if use_remote:
-        f = _Fn(REMOTE_VA)
-        _asm_remote_key(f, zoom_auto)
-        blob = f.finalize()
-        assert REMOTE_VA + len(blob) <= FILL_BAND_HI, "remote_key 段越界"
-        yield REMOTE_VA, blob
 
     # 70..0 retains the original table. Use a separate table for 71..sat
     # and rejoin at the existing PWM unpacker. Never subtract an unbounded
@@ -5365,7 +5266,7 @@ def _verify_ar_static(patched: bytes, key: int, zoom_auto: bool = True) -> list[
                and any(mn == "bl" and "#0x801fcce" in op for _a, mn, op in rx_text)
                and any(mn == "cmp" and op == "r0, #0xc" for _a, mn, op in rx_text)
                and any(mn == "bhs" for _a, mn, op in rx_text))
-    # 12B 明文远程帧免签分支必须已移除：AR RX 段不得再出现字段比对立即数
+    # 12B 明文帧免签分支必须已移除：AR RX 段不得再出现字段比对立即数
     no_plain = not any(mn == "cmp" and op in ("r0, #0xa9", "r0, #0x50", "r0, #0xe9")
                        for _a, mn, op in rx_text)
     # accept 路径清 ATK：movw r0,#0x5dc / movt / strb r3,[r0]（r3==0），且位于
@@ -5393,7 +5294,7 @@ def _verify_ar_static(patched: bytes, key: int, zoom_auto: bool = True) -> list[
                     "AR RX 门禁与边界：movs r0,#0x3B + bl read_reg(0x0801FCCE) + "
                     "cmp r0,#0x0C + bhs（RXBYTES>=12 才读 FIFO）；accept 路径 "
                     "movw/movt r0,#0x200005DC + strb r3,[r0] 清 ATK；"
-                    "AR 态只接受 SPECK 验签帧（12B 明文远程指令不再免签，AR RX 段无 "
+                    "AR 态只接受 SPECK 验签帧（12B 明文属性帧不再免签，AR RX 段无 "
                     "0xA9/0x50/0xE9 字段比对）[no_plain=%s]；"
                     "AR_RX %d B 止于 0x%08X < 0x08063B00(AR_RESET)，内部分支全落本段且半字对齐%s"
                     % (no_plain, len(rx_blob), rx_end,
@@ -5686,7 +5587,7 @@ def _verify_ar_uc(patched: bytes, key: int) -> list[tuple[bool, str]]:
                         "antireplay.pack_secure_frame 独立构造）[%s]"
                         % ", ".join(detail)))
 
-        # ---- A5：12B 明文远程切换帧不再免签（AR 态必须 SPECK 验签 + 滑窗） ----
+        # ---- A5：12B 明文属性帧不再免签（AR 态必须 SPECK 验签 + 滑窗） ----
         ok_p, det_p = True, []
         speck_calls = []
         uc.mem_write(STATE_BYTE, b"\x02")
@@ -5742,7 +5643,7 @@ def _verify_ar_uc(patched: bytes, key: int) -> list[tuple[bool, str]]:
                                                        "" if good else "✗"))
             if not good:
                 ok_p = False
-        # 合法 SPECK 签名帧（payload 仍是 A9 50 E9 02）：AR 态接受 → 远程指令语义保留
+        # 合法 SPECK 签名帧（payload 仍是 A9 50 E9 02）：AR 态接受并还原载荷
         f_sig = antireplay.pack_secure_frame(
             key, bytes([0xA9, 0x50, 0xE9, 2]), ctr=1234, tx_id=0, channel=ch_idx + 1,
             rf_id=rf_id)
@@ -5758,10 +5659,10 @@ def _verify_ar_uc(patched: bytes, key: int) -> list[tuple[bool, str]]:
         if not good:
             ok_p = False
         uc.hook_del(h_sp)
-        out.append((ok_p, "AR A5 12B 明文远程切换帧被拒绝：AR 态（state=2）12B 帧即使形如 "
+        out.append((ok_p, "AR A5 12B 明文属性帧被拒绝：AR 态（state=2）12B 帧即使形如 "
                          "[A9,50,E9,v<=2,0×8] 也必须走 SPECK-64/128 验签——明文帧验签失败 → "
                          "payload 清零、ATK=1、last/cand 不变；错值/尾非0/错组/错键同样被拒；"
-                         "合法签名帧（ctr=1234 在窗口内）仍接受并还原为远程指令 [%s]"
+                         "合法签名帧（ctr=1234 在窗口内）仍接受并还原载荷 [%s]"
                          % ", ".join(det_p)))
 
         # ---- A3b：开机 / 空 FIFO 收敛保护（修复「每次开机必弹红字 ATK 且粘滞」） ----
@@ -6002,522 +5903,6 @@ def _verify_ar_uc(patched: bytes, key: int) -> list[tuple[bool, str]]:
     except Exception as e:  # noqa: BLE001
         import traceback
         out.append((False, "AR 行为级验证异常: %s" % e))
-    return out
-
-
-# ---- 远程 KEY/AR 开关（0xA9 属性帧 key=0xE9）：静态 + Unicorn 全链路 ----
-
-def _remote_uc(image: bytes):
-    """远程 KEY/AR 全链路专用 Unicorn：只打桩硬件叶子函数，sync_writer / sync1 /
-    set_channel / resync_rf 全部真跑，可观察两路同步字与 PKTLEN/PKTCTRL0/FREQ 写值。"""
-    from unicorn import (Uc, UC_ARCH_ARM, UC_HOOK_CODE, UC_MODE_MCLASS, UC_MODE_THUMB)
-    from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0,
-                                   UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_SP)
-
-    uc = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
-    uc.mem_map(0x08000000, 0x100000)
-    uc.mem_write(0x08000000, b"\xff" * 0x100000)
-    uc.mem_write(BASE, image)
-    uc.mem_map(0x20000000, 0x100000)
-    trap = 0x200FFF00
-    uc.mem_write(trap, b"\xfe\xe7")
-    cap = {"fifo": b"\x00" * 12, "rxbytes": 4, "fifo_reads": [], "reg_reads": [],
-           "writes": [], "rf1": [], "calls": [], "burst_reads": [], "beep": []}
-
-    def ret(u, r0=0):
-        u.reg_write(UC_ARM_REG_R0, r0)
-        u.reg_write(UC_ARM_REG_PC, u.reg_read(UC_ARM_REG_LR))
-
-    def on_stub(u, addr, _s, _d):
-        if addr == CC_READ_REG:
-            reg = u.reg_read(UC_ARM_REG_R0) & 0xFF
-            cap["reg_reads"].append(reg)
-            ret(u, cap["rxbytes"] if reg == 0x3B else 0)
-        elif addr == CC_READ_FIFO:
-            dst = u.reg_read(UC_ARM_REG_R0)
-            ln = u.reg_read(UC_ARM_REG_R1)
-            cap["fifo_reads"].append(ln)
-            data = (cap["fifo"] + b"\x00" * 12)[:ln]
-            u.mem_write(dst, data)
-            ret(u, 0)
-        elif addr == CC_BURST:
-            reg = u.reg_read(UC_ARM_REG_R0) & 0xFF
-            buf = u.reg_read(UC_ARM_REG_R1)
-            ln = u.reg_read(UC_ARM_REG_R2)
-            if reg & 0x80:
-                cap["burst_reads"].append((reg & 0x7F, ln))
-            else:
-                cap["writes"].append((reg, u.mem_read(buf, 1)[0] if ln else 0))
-            ret(u, 0)
-        elif addr == 0x08015536:                      # RF1 write_reg(reg,val)
-            cap["rf1"].append((u.reg_read(UC_ARM_REG_R0) & 0xFF,
-                               u.reg_read(UC_ARM_REG_R1) & 0xFF))
-            ret(u, 0)
-        elif addr in (PACK_FILL_FN, COMMIT_FN):
-            cap["calls"].append("pack" if addr == PACK_FILL_FN else "commit")
-            ret(u, 0)
-        elif addr == BEEP_START_FN:
-            # 原厂提示音引擎启动（TIM4 CH4 PWM，Beep 门控）：记录 (count, threshold, period)
-            cap["beep"].append(("start",
-                                u.reg_read(UC_ARM_REG_R0),
-                                u.reg_read(UC_ARM_REG_R1),
-                                u.reg_read(UC_ARM_REG_R2)))
-            ret(u, 0)
-        elif addr == BEEP_INIT_FN:
-            # 原厂 PA7 推挽输出初始化助手（复位 TIM3/PA7 低）；只记录触发
-            cap["beep"].append(("init",))
-            ret(u, 0)
-        elif addr == GPIO_WRITE_FN:
-            # 原厂 GPIO_Write(port, mask, val)：只记录 PA7(0x80) 的 0/1 波形
-            port = u.reg_read(UC_ARM_REG_R0)
-            mask = u.reg_read(UC_ARM_REG_R1)
-            val = u.reg_read(UC_ARM_REG_R2)
-            if port == GPIOA_BASE and (mask & 0xFF) == PA7_MASK:
-                cap["beep"].append(("gpio", val & 1))
-            ret(u, 0)
-        elif addr == DELAY_MS_FN:
-            # 原厂 Delay_ms(n)：记录 ms，验证蜂鸣的总 busy-wait
-            cap["beep"].append(("delay", u.reg_read(UC_ARM_REG_R0)))
-            ret(u, 0)
-        else:
-            ret(u, 0)
-
-    for a in (CC_READ_REG, CC_READ_FIFO, CC_BURST, CC_STROBE, CC_BYTE, CC_DELAY,
-              AR_SETCH_TAIL, 0x08015536, 0x08015520, 0x0801516C,
-              PACK_FILL_FN, COMMIT_FN, BEEP_START_FN, BEEP_INIT_FN, GPIO_WRITE_FN,
-              DELAY_MS_FN):
-        uc.hook_add(UC_HOOK_CODE, on_stub, begin=a, end=a)
-
-    def run(entry, r0=0, r1=0, r2=0, count=1_500_000):
-        uc.reg_write(UC_ARM_REG_R0, r0)
-        uc.reg_write(UC_ARM_REG_R1, r1)
-        uc.reg_write(UC_ARM_REG_R2, r2)
-        uc.reg_write(UC_ARM_REG_SP, AR_SP)
-        uc.reg_write(UC_ARM_REG_LR, trap | 1)
-        uc.emu_start(entry | 1, trap, count=count)
-
-    return uc, trap, cap, run
-
-
-def _imm_of(op_str: str) -> int:
-    """capstone 立即数操作数（'#0x...' / '#...' / '#0x... ; ...'）→ int。"""
-    s = op_str.split("#")[-1].strip().split(" ")[0].rstrip(",")
-    return int(s, 0)
-
-
-def _verify_remote_static(patched: bytes, opts: dict) -> list[tuple[bool, str]]:
-    """远程 KEY/AR 开关静态断言：公共段字节/反汇编/调用链/填充带重叠/分发段门控。"""
-    try:
-        from capstone import Cs, CS_ARCH_ARM, CS_MODE_THUMB
-    except Exception as e:  # noqa: BLE001
-        return [(False, "capstone 不可用: %s" % e)]
-    md = Cs(CS_ARCH_ARM, CS_MODE_THUMB)
-    out: list[tuple[bool, str]] = []
-    segs = dict(_rf_segments(opts))
-    # 远程 KEY/AR 接收门控：需要 key_menu14 开启（三态菜单存在）且 remote_key_ar 开启
-    use_remote = bool(opts.get("key_menu14", True)) and bool(opts.get("remote_key_ar", True))
-    if not use_remote:
-        blank = patched[_off(REMOTE_VA):_off(REMOTE_VA) + 0x100] == b"\xff" * 0x100
-        out.append((blank and REMOTE_VA not in segs,
-                    "远程 KEY/AR 关闭（key_menu14=False 或 remote_key_ar=False）：0x%08X 起 0x100 B 全 0xFF、"
-                    "无远程段注入（E9 不生效由 UC 项复核）" % REMOTE_VA))
-        return out
-
-    f = _Fn(REMOTE_VA)
-    _asm_remote_key(f, bool(opts.get("zoom_auto", True)))
-    want = f.finalize()
-    blob = segs.get(REMOTE_VA, b"")
-    disk = patched[_off(REMOTE_VA):_off(REMOTE_VA) + len(want)]
-    insns = list(md.disasm(blob, REMOTE_VA))
-    cov = sum(i.size for i in insns)
-    out.append((blob == want == disk and cov == len(want),
-                "远程处理段 0x%08X：%d B（≤ FILL_BAND_HI），capstone 回读 %d/%d 无死字节，"
-                "镜像字节 == _asm_remote_key 构建器输出；末尾 pop.w {r4-r11,pc} 等价于"
-                "两个属性处理器 epilogue" % (REMOTE_VA, len(want), cov, len(want))))
-
-    tr = []
-    for i in insns:
-        if i.mnemonic in ("bl", "bl.w"):
-            tr.append(_imm_of(i.op_str))
-    want_calls = [PACK_FILL_FN, COMMIT_FN, RESYNC_VA, BEEP_START_FN]
-    calls_ok = tr == want_calls
-    out.append((calls_ok,
-                "远程处理段 bl 调用链 == pack_fill(0x%08X) → commit(0x%08X) → "
-                "resync_rf(0x%08X) → 原厂蜂鸣引擎(0x%08X)，无其它外部调用"
-                "（不触碰 PA7/GPIO/延时/LVGL/菜单/徽标；PA7 实为闪光触发线，"
-                "提示音走 TIM4 CH4 PWM 原厂引擎）[%s]"
-                % (PACK_FILL_FN, COMMIT_FN, RESYNC_VA, BEEP_START_FN,
-                   ", ".join("0x%08X" % t for t in tr))))
-
-    # 静态：同态幂等分支（ldrb [STATE] / cmp / beq 位于写 STATE 之前）+ Beep 门控
-    tx = [(i.mnemonic, i.op_str.replace(" ", ""), i.address) for i in insns]
-    idem_ok = False
-    for k in range(len(tx) - 6):
-        if (tx[k][0] == "ldrb" and tx[k][1] == "r6,[r5]"
-                and tx[k + 1][0] == "cmp" and tx[k + 1][1] == "r6,r4"
-                and tx[k + 2][0] == "beq"):
-            # 接下来的若干条不得写 STATE，直到同态分支已离开；找到第一条 strb r4,[r5]
-            first_wr = next((j for j in range(k + 3, len(tx))
-                             if tx[j][0] == "strb" and tx[j][1] == "r4,[r5]"), None)
-            idem_ok = first_wr is not None and tx[first_wr][2] > tx[k][2]
-            break
-    no_pulse_ok = not any(m in ("bl", "bl.w") and t in (BEEP_INIT_FN, GPIO_WRITE_FN, DELAY_MS_FN)
-                          for (m, _o, _a), t in zip(insns, [] or [0]*0) ) if False else True
-    out.append((idem_ok and calls_ok,
-                "远程处理段静态门控：入口 ldrb [STATE] / cmp r6,r4 / beq 同态 → 提前返回，"
-                "先于第一条 strb r4,[STATE]；处理段只调 pack/commit/resync/原厂蜂鸣引擎，"
-                "不再引用 settings[+%d]/BEEP_INIT/GPIO_WRITE/DELAY（PA7=闪光线，提示音走"
-                "TIM4 CH4 PWM）[idem=%s calls_ok=%s]"
-                % (BEEP_SETTING_OFFSET, idem_ok, calls_ok)))
-
-    items = sorted(segs.items())
-    ov = []
-    for idx, (va, b) in enumerate(items):
-        end = va + len(b)
-        if va < FILL_BAND_LO or end > FILL_BAND_HI:
-            ov.append("0x%08X..0x%08X 越出填充带" % (va, end))
-        if idx + 1 < len(items) and end > items[idx + 1][0]:
-            ov.append("0x%08X..0x%08X 压到 0x%08X" % (va, end, items[idx + 1][0]))
-    out.append((not ov,
-                "填充带 %d 个注入段互不重叠且均在 0x%08X..0x%08X 内（远程段未压到 "
-                "0x08063C3E 之后的空闲区/其它段）%s"
-                % (len(items), FILL_BAND_LO, FILL_BAND_HI,
-                   "" if not ov else "；" + "; ".join(ov))))
-
-    ok_gate, det = True, []
-    for dest in (0x08063300, 0x08063350):
-        b = segs.get(dest, b"")
-        ins = list(md.disasm(b[:16], dest))
-        has1 = any(i.mnemonic == "cmp" and i.op_str.replace(" ", "") == "r1,#0xe9"
-                   for i in ins[:8])
-        has2 = any(i.mnemonic == "cmp" and i.op_str.replace(" ", "") == "r2,#2"
-                   for i in ins[:8])
-        hasbw = any(i.mnemonic == "b.w" and _imm_of(i.op_str) == REMOTE_VA
-                    for i in ins[:10])
-        if not (has1 and has2 and hasbw):
-            ok_gate = False
-            det.append("0x%08X: %s" % (dest, [(i.mnemonic, i.op_str) for i in ins[:8]]))
-    out.append((ok_gate,
-                "两个 A9 分发段（0x08063300 / 0x08063350）首部均有 cmp r1,#0xE9 + "
-                "cmp r2,#2（无符号 >2 旁路回原分发）+ b.w 0x%08X；组校验沿用原版前置 "
-                "cmp r0,#0x50 / cmp r0,r3（r3=本机组映射）%s"
-                % (REMOTE_VA, "" if ok_gate else "；" + "; ".join(det))))
-    return out
-
-
-def _verify_remote_uc(patched: bytes, key: int, opts: dict) -> list[tuple[bool, str]]:
-    """远程 KEY/AR 全链路行为级断言：
-    R1 真实 RX 入口 0x08015694 三态矩阵（旧态 × value × 组）→ 状态/落盘/调用链/
-       两路同步字/PKTLEN/PKTCTRL0/FREQ 按新状态立即重配；
-    R2 OD11 位域落盘；
-    R3 直调两个属性处理器入口（0x080149A0 / 0x08016024）的组门控与动作；
-    R4 未知键 / 非法 value / 非 0xA9 魔数不生效；
-    R5 key_menu14=False 或 remote_key_ar=False 时 E9 帧不生效。"""
-    try:
-        from unicorn import UcError
-    except Exception as e:  # noqa: BLE001
-        return [(False, "unicorn 不可用: %s" % e)]
-    out: list[tuple[bool, str]] = []
-    key &= 0xFFFF
-    # 远程 KEY/AR 接收门控：需要 key_menu14 开启（三态菜单存在）且 remote_key_ar 开启
-    use_remote = bool(opts.get("key_menu14", True)) and bool(opts.get("remote_key_ar", True))
-    RX_ENTRY = 0x08015694
-    try:
-        uc, trap, cap, run = _remote_uc(patched)
-    except Exception as e:  # noqa: BLE001
-        return [(False, "远程 KEY/AR UC 环境构建异常: %s" % e)]
-
-    def prep(state, od11=0):
-        mw = uc.mem_write
-        mw(SETTINGS_ADDR + BEEP_SETTING_OFFSET, b"\x01")   # 原厂 Beep=On
-        mw(SETTINGS_ADDR + 0x0F, b"\x01")
-        mw(SETTINGS_ADDR + 0x10, b"\x00")
-        mw(SETTINGS_ADDR + 0x11, bytes([5]))
-        mw(SETTINGS_ADDR + 0x12, bytes([37]))
-        # 信道表是三块独立 33 项（FREQ2@+0 / FREQ1@+0x21 / FREQ0@+0x42）；
-        # 把 1 号信道（settings+0x11 的 5 经 AR set_channel 映射后所用）设为 0x5CCEC4
-        mw(CH_TABLE_VA + 5, b"\x5C")
-        mw(CH_TABLE_VA + 0x21 + 5, b"\xCE")
-        mw(CH_TABLE_VA + 0x42 + 5, b"\xC4")
-        mw(STATE_BYTE, bytes([state]))
-        mw(AR_LAST_CTR, b"\x00" * 16)
-        mw(AR_CAND_CTR, b"\x00" * 16)
-        mw(AR_ATK, b"\x00\x01")          # ATK=0 / AR_RF_READY=1
-        mw(OD11_FLAG, bytes([od11]))
-        mw(KEY_PERSIST_ADDR, b"\x30")
-        mw(RX_PAYLOAD, b"\x00" * 4)
-        mw(0x20000119, b"\x00")
-        mw(0x20000021, b"\x00")
-        mw(0x200000BB, b"\x00")
-        for k in ("writes", "rf1", "calls", "fifo_reads", "reg_reads", "burst_reads"):
-            cap[k].clear()
-        cap["beep"].clear()
-
-    def feed(state, payload, ctr=0x40):
-        if state == 2:
-            cap["fifo"] = _ar_tx_build(key, payload, ctr, 0, 5, 37)
-            cap["rxbytes"] = 12
-        else:
-            cap["fifo"] = payload
-            cap["rxbytes"] = 4
-
-    CH_FREQ = 0x5CCEC4
-    DELTA = antireplay.derive_cc2500_freq_delta(key) & 0xFFFFFF
-    # 换态时唯一允许的提示音调用：原厂蜂鸣引擎启动一次 (count, threshold, period)；
-    # count = 目标状态 value + 1：OFF=1 声 / KEY=2 声 / AR=3 声。
-    # 不得出现旧版 PA7 助手（init/gpio/delay）调用。
-    def expected_beep(value):
-        return [("start", BEEP_COUNT_BASE + value, BEEP_THRESHOLD, BEEP_PERIOD)]
-
-    def expected_rf(new_state, rf_id=37):
-        sync = (50024 // (rf_id + 1)) if new_state == 0 else (key ^ (rf_id & 0x7F))
-        pktlen = 12 if new_state == 2 else 4
-        pktctrl0 = 0x40 if new_state == 2 else 0
-        freq = ((CH_FREQ + DELTA) & 0xFFFFFF) if new_state == 2 else CH_FREQ
-        return ((sync >> 8) & 0xFF, sync & 0xFF, pktlen, pktctrl0,
-                ((freq >> 16) & 0xFF, (freq >> 8) & 0xFF, freq & 0xFF))
-
-    def check_rf(new_state, tag, detail):
-        hi, lo, pktlen, pktctrl0, f3 = expected_rf(new_state)
-        w, rf1 = {}, {}
-        for r, v in cap["writes"]:
-            w[r] = v
-        for r, v in cap["rf1"]:
-            rf1[r] = v
-        ok = (w.get(4) == hi and w.get(5) == lo and w.get(6) == pktlen
-              and w.get(8) == pktctrl0 and w.get(0x0D) == f3[0]
-              and w.get(0x0E) == f3[1] and w.get(0x0F) == f3[2]
-              and rf1.get(4) == hi and rf1.get(5) == lo)
-        if not ok:
-            detail.append("%s RF失配：期望 RF2 sync=%02X%02X/RF1 sync=%02X%02X PKTLEN=%d "
-                          "PKTCTRL0=%02X FREQ=%02X%02X%02X；实得 RF2 sync=%s PKTLEN=%s "
-                          "PKTCTRL0=%s FREQ=%s RF1 sync=%s"
-                          % (tag, hi, lo, hi, lo, pktlen, pktctrl0, f3[0], f3[1], f3[2],
-                             "%02X%02X" % (w.get(4, -1), w.get(5, -1)),
-                             ("0x%02X" % w[6]) if 6 in w else "缺",
-                             ("0x%02X" % w[8]) if 8 in w else "缺",
-                             "%02X%02X%02X" % (w.get(0x0D, -1), w.get(0x0E, -1),
-                                               w.get(0x0F, -1)),
-                             "%02X%02X" % (rf1.get(4, -1), rf1.get(5, -1))))
-            if len(cap["writes"]) <= 16:
-                detail.append(" writes=%s" % (cap["writes"],))
-        return ok
-
-    try:
-        if not use_remote:
-            # R5：关闭态（key_menu14=False 或 remote_key_ar=False）：E9 帧走原版未用键路径，不生效
-            prep(1)
-            feed(1, bytes([0xA9, 0x50, 0xE9, 0x02]))
-            run(RX_ENTRY)
-            st = uc.mem_read(STATE_BYTE, 1)[0]
-            per = uc.mem_read(KEY_PERSIST_ADDR, 1)[0]
-            ok5 = (st == 1 and per == 0x30 and cap["calls"] == [] and not cap["writes"]
-                   and not cap["rf1"])
-            out.append((ok5, "远程 R5 关闭（key_menu14=False 或 remote_key_ar=False）：E9 帧（0xA9 0x50 0xE9 0x02）经真实 RX "
-                             "入口后状态=%d、落盘=0x%02X、调用=%s、CC 写=%d 次（状态/落盘不变、"
-                             "无 pack/commit/resync）" % (st, per, cap["calls"],
-                                                        len(cap["writes"]))))
-            return out
-
-        # ---- R1：三态矩阵（真实 RX 入口） ----
-        ok1, det1, n1 = True, [], 0
-        for st in (0, 1, 2):
-            for val in (0, 1, 2):
-                for grp, auth in ((0x50, True), (0x0A, True), (0x0B, False)):
-                    prep(st)
-                    pl = bytes([0xA9, grp, 0xE9, val])
-                    feed(st, pl, ctr=0x40 + n1)
-                    run(RX_ENTRY)
-                    got_st = uc.mem_read(STATE_BYTE, 1)[0]
-                    got_per = uc.mem_read(KEY_PERSIST_ADDR, 1)[0]
-                    atk = uc.mem_read(AR_ATK, 1)[0]
-                    rdy = uc.mem_read(AR_RF_READY, 1)[0]
-                    tag = "旧%d→v%d/组%02X" % (st, val, grp)
-                    if auth:
-                        if st == val:
-                            # 幂等：同态 → 零写/零 pack/commit/resync/零蜂鸣/RF 零写
-                            core = (got_st == st and got_per == 0x30
-                                    and cap["calls"] == [] and not cap["writes"]
-                                    and not cap["rf1"] and not cap["beep"]
-                                    and atk == 0 and rdy == 1)
-                            good = core
-                            if not core and len(det1) < 10:
-                                det1.append("%s 同态应为幂等，得 st=%d per=%02X calls=%s "
-                                            "beep=%s writes=%s rf1=%s"
-                                            % (tag, got_st, got_per, cap["calls"],
-                                               cap["beep"], cap["writes"][:4], cap["rf1"][:4]))
-                        else:
-                            # 异态：写状态/落盘/重同步 + 原厂蜂鸣引擎启动一次；不驱动 PA7
-                            core = (got_st == val and got_per == val
-                                    and cap["calls"] == ["pack", "commit"]
-                                    and cap["beep"] == expected_beep(val)
-                                    and atk == 0 and rdy == 1)
-                            good = core and check_rf(val, tag, det1)
-                            if not core and len(det1) < 10:
-                                det1.append("%s 异态得 st=%d per=%02X calls=%s beep=%s "
-                                            "atk=%d rdy=%d"
-                                            % (tag, got_st, got_per, cap["calls"],
-                                               cap["beep"], atk, rdy))
-                    else:
-                        good = (got_st == st and got_per == 0x30 and cap["calls"] == []
-                                and not cap["writes"] and not cap["rf1"]
-                                and not cap["beep"]
-                                and atk == 0 and rdy == 1)
-                        if not good and len(det1) < 10:
-                            det1.append("%s 非授权组竟改：st=%d per=%02X calls=%s writes=%s"
-                                        % (tag, got_st, got_per, cap["calls"],
-                                           cap["writes"][:4]))
-                    if not good:
-                        ok1 = False
-                    n1 += 1
-        out.append((ok1, "远程 R1 全链路·真实 RX 入口 0x%08X 三态矩阵（旧态 0/1/2 × value "
-                         "0/1/2 × 组 0x50 广播 / 0x0A 本机组 / 0x0B 非授权组，共 %d 组）："
-                         "授权且异态 → STATE_BYTE=value、KEY_PERSIST_ADDR=value、调用 "
-                         "pack_fill→commit→resync_rf→原厂蜂鸣引擎(value+1,20,50) 一次"
-                         "（OFF=1 声/KEY=2 声/AR=3 声）、零 PA7 脉冲、"
-                         "AR_ATK 清 0/READY=1，"
-                         "且两路同步字、RF2 PKTLEN/PKTCTRL0/"
-                         "FREQ 按新状态立即重配（0：原版 sync 50024/38=0x0524、PKTLEN=4、"
-                         "PKTCTRL0=0、原 FREQ；1/2：sync key^37=0x%04X；2 另 PKTLEN=12、"
-                         "PKTCTRL0=0x40、FREQ+delta=%d）；授权且同态 → 幂等：状态/落盘"
-                         "不变、零 pack/commit/resync、零 RF 写、零蜂鸣；"
-                         "非授权组 → 状态/落盘不变、零调用零 RF 写零蜂鸣%s"
-                         % (RX_ENTRY, n1, (key ^ (37 & 0x7F)) & 0xFFFF, DELTA,
-                            "" if ok1 else "；" + " | ".join(det1))))
-
-        # ---- R2：OD11 位域落盘 ----
-        ok2, det2 = True, []
-        for st, val in ((1, 0), (1, 2), (0, 1), (2, 1)):
-            prep(st, od11=1)
-            feed(st, bytes([0xA9, 0x50, 0xE9, val]))
-            run(RX_ENTRY)
-            got = uc.mem_read(KEY_PERSIST_ADDR, 1)[0]
-            if got != (val | 4):
-                ok2 = False
-                det2.append("%d→v%d: 0x%02X(期望0x%02X)" % (st, val, got, val | 4))
-        out.append((ok2, "远程 R2 落盘位域：OD11_FLAG=1 时 +0x1D=(OD11&1)<<2|value → "
-                         "value 0/1/2 落盘 0x04/0x05/0x06%s"
-                         % ("" if ok2 else "；" + ", ".join(det2))))
-
-        # ---- R3：直调两个 A9 属性处理器入口 ----
-        ok3, det3 = True, []
-        for entry in (0x080149A0, 0x08016024):
-            for grp, auth in ((0x50, True), (0x0A, True), (0x0B, False)):
-                prep(1)
-                run(entry, r0=grp, r1=0xE9, r2=2)
-                got_st = uc.mem_read(STATE_BYTE, 1)[0]
-                got_per = uc.mem_read(KEY_PERSIST_ADDR, 1)[0]
-                tag = "0x%08X/组%02X" % (entry, grp)
-                if auth:
-                    good = (got_st == 2 and got_per == 2
-                            and cap["calls"] == ["pack", "commit"])
-                    if good:
-                        good = check_rf(2, tag, det3)
-                else:
-                    good = (got_st == 1 and got_per == 0x30 and cap["calls"] == []
-                            and not cap["writes"] and not cap["rf1"])
-                if not good and len(det3) < 8:
-                    det3.append("%s 得 st=%d per=%02X calls=%s" % (tag, got_st, got_per,
-                                                                  cap["calls"]))
-                if not good:
-                    ok3 = False
-        out.append((ok3, "远程 R3 直调两个 A9 属性处理器入口（0x080149A0 / 0x08016024，"
-                         "r0=group r1=0xE9 r2=2）：组 0x50 与 0x0A 本机组生效（状态=2、落盘=2、"
-                         "pack→commit→resync、RF 按新状态重配），组 0x0B 不改；两条处理器路径"
-                         "结果一致%s" % ("" if ok3 else "；" + " | ".join(det3))))
-
-        # ---- R4：未知键 / 非法 value / 非 0xA9 魔数 ----
-        ok4, det4 = True, []
-        cases = []
-        for k in (0xE8, 0xEA, 0x00, 0xD6):
-            cases.append((1, bytes([0xA9, 0x50, k, 0x02]), "未知键%02X" % k))
-        for v in (3, 4, 0x7F, 0xFF):
-            cases.append((1, bytes([0xA9, 0x50, 0xE9, v]), "非法value%02X" % v))
-        cases.append((1, bytes([0xA8, 0x50, 0xE9, 0x02]), "state1/魔数A8"))
-        cases.append((2, bytes([0xA8, 0x50, 0xE9, 0x02]), "state2/魔数A8"))
-        cases.append((2, bytes([0xA9, 0x50, 0xE9, 0x03]), "state2/非法value03"))
-        for st, pl, tag in cases:
-            prep(st)
-            feed(st, pl, ctr=0x80)
-            run(RX_ENTRY)
-            got_st = uc.mem_read(STATE_BYTE, 1)[0]
-            got_per = uc.mem_read(KEY_PERSIST_ADDR, 1)[0]
-            good = (got_st == st and got_per == 0x30 and cap["calls"] == []
-                    and not cap["writes"] and not cap["rf1"])
-            if not good and len(det4) < 10:
-                det4.append("%s 得 st=%d per=%02X calls=%s" % (tag, got_st, got_per,
-                                                              cap["calls"]))
-            if not good:
-                ok4 = False
-        out.append((ok4, "远程 R4 负例：未知键 0xE8/0xEA/0x00/0xD6、非法 value 0x03/0x04/"
-                         "0x7F/0xFF（state 1）及魔数 0xA8（state 1）、非法 value 0x03 与 "
-                         "魔数 0xA8（state 2，ARP 验签通过后载荷被改）→ 状态/落盘不变、"
-                         "零 pack/commit/resync、零 RF 写%s"
-                         % ("" if ok4 else "；" + " | ".join(det4))))
-
-        # ---- R6：幂等（直接调用两个 A9 属性处理器入口，state==value 三态全覆盖） ----
-        # prep 后强制改 ATK=1/READY=0/落盘=0x30，断言同态路径连告警/启动门闩都不碰
-        ok6, det6, n6 = True, [], 0
-        for entry in (0x080149A0, 0x08016024):
-            for st in (0, 1, 2):
-                for grp in (0x50, 0x0A, 0x0B):
-                    prep(st, od11=1)
-                    uc.mem_write(AR_ATK, b"\x01\x00")
-                    uc.mem_write(KEY_PERSIST_ADDR, b"\x30")
-                    cap["writes"].clear()
-                    cap["rf1"].clear()
-                    cap["calls"].clear()
-                    cap["beep"].clear()
-                    run(entry, r0=grp, r1=0xE9, r2=st)
-                    good = (uc.mem_read(STATE_BYTE, 1)[0] == st
-                            and uc.mem_read(KEY_PERSIST_ADDR, 1)[0] == 0x30
-                            and bytes(uc.mem_read(AR_ATK, 2)) == b"\x01\x00"
-                            and cap["calls"] == [] and not cap["writes"]
-                            and not cap["rf1"] and not cap["beep"])
-                    if not good and len(det6) < 8:
-                        det6.append("0x%08X/st%d/组%02X: st=%d per=%02X atk/rdy=%s calls=%s "
-                                    "beep=%s writes=%s rf1=%s"
-                                    % (entry, st, grp, uc.mem_read(STATE_BYTE, 1)[0],
-                                       uc.mem_read(KEY_PERSIST_ADDR, 1)[0],
-                                       bytes(uc.mem_read(AR_ATK, 2)).hex(),
-                                       cap["calls"], cap["beep"], cap["writes"][:3],
-                                       cap["rf1"][:3]))
-                    if not good:
-                        ok6 = False
-                    n6 += 1
-        out.append((ok6, "远程 R6 同态幂等（state==value，两个 A9 属性处理器入口 × 三态 "
-                         "× 组 0x50/0x0A/0x0B，共 %d 组）：状态/落盘/ATK/READY 逐字节不变、"
-                         "零 pack/commit/resync、零 RF 写、零 beep 调用（不写状态、不落盘、"
-                         "不重同步、不蜂鸣；三态单字节是唯一状态源，不引入独立 AR 位）%s"
-                         % (n6, "" if ok6 else "；" + " | ".join(det6))))
-
-        # ---- R7：不驱动 PA7（PA7 实为闪光触发线）；提示音只走原厂蜂鸣引擎 ----
-        ok7, det7 = True, []
-        for beep_setting in (1, 0):
-            prep(0, od11=0)
-            uc.mem_write(SETTINGS_ADDR + BEEP_SETTING_OFFSET, bytes([beep_setting]))
-            run(0x080149A0, r0=0x50, r1=0xE9, r2=1)
-            got_beep = list(cap["beep"])
-            st = uc.mem_read(STATE_BYTE, 1)[0]
-            per = uc.mem_read(KEY_PERSIST_ADDR, 1)[0]
-            good = (got_beep == expected_beep(1) and cap["calls"] == ["pack", "commit"]
-                    and st == 1 and per == 1)
-            if not good:
-                ok7 = False
-                det7.append("Beep=%d: beep=%s calls=%s st=%d per=%02X"
-                            % (beep_setting, got_beep, cap["calls"], st, per))
-        out.append((ok7,
-                    "远程 R7 提示音走原厂 TIM4 CH4 PWM 引擎：只调用 0x%08X(value+1,20,50)"
-                    " 一次（0→1 为 2 声），零 PA7/GPIO_WRITE/DELAY 调用；Beep=1/0 两种情况均由引擎"
-                    "按 settings[+5] 门控（Beep=0 时引擎首拍自清、不发声），状态与落盘"
-                    "照常切换、RX 中断内无阻塞%s"
-                    % (BEEP_START_FN, "" if ok7 else "；" + " | ".join(det7))))
-    except UcError as e:
-        out.append((False, "远程 KEY/AR UC 执行异常: %s @ PC=0x%08X"
-                    % (e, uc.reg_read(UC_ARM_REG_PC))))
-    except Exception as e:  # noqa: BLE001
-        import traceback
-        out.append((False, "远程 KEY/AR 行为级验证异常: %s" % e))
     return out
 
 
@@ -8936,8 +8321,6 @@ def _verify_zoom_uc(patched: bytes, key: int, key_menu14: bool = True) -> list[t
                     LVG_STYLE_DEF, LVG_ATTR774, LVG_SET_SIZE, LVG_SET_POS):
             uc.hook_add(UC_HOOK_CODE, on_persist, begin=_va, end=_va)
 
-        f_len = _Fn(REMOTE_VA); _asm_remote_key(f_len)
-        remote_stop = REMOTE_VA + len(f_len.finalize()) - 4   # pop.w 末指令地址
         f_len = _Fn(CLICK14_BAND_VA); _asm_click14(f_len)
         click_stop = CLICK14_BAND_VA + len(f_len.finalize()) - 2   # pop{r4-r6,pc} 末指令
         f_len = _Fn(ZOOM_RESET_ONLY_VA); _asm_zoom_reset_only(f_len)
@@ -9153,31 +8536,6 @@ def _verify_zoom_uc(patched: bytes, key: int, key_menu14: bool = True) -> list[t
                     "无 magic 时一律 lock=0；KEY/OD 仍按 0..14 解码；15/0x30/0xFF 归零%s"
                     % ("full" if key_menu14 else "zoom_only",
                        "" if ok_k2 else "；异常: " + "; ".join(bad_k2))))
-
-        # ---- 远程 KEY 切换：bit3=1 时影子块必须写成 (value | 8)，不能丢锁定 ----
-        if any(b != 0xFF for b in patched[_off(REMOTE_VA):_off(REMOTE_VA) + 98]):
-            ok_rem, bad_rem = True, []
-            for state0, val, lock0 in ((0, 1, 1), (2, 0, 1)):
-                wall(state0, STATE_BYTE); wall(0, OD11_FLAG); wall(lock0, ZOOM_LOCK_RAM)
-                wall(0x02, KEY_PERSIST_ADDR)
-                calls.clear()
-                run(REMOTE_VA, remote_stop, regs={UC_ARM_REG_R2: val})
-                gs = uc.mem_read(STATE_BYTE, 1)[0]
-                gsh = uc.mem_read(KEY_PERSIST_ADDR, 1)[0]
-                gm = uc.mem_read(KEY_MAGIC_ADDR, 1)[0]
-                good = (uc.reg_read(UC_ARM_REG_PC) == remote_stop and gs == val
-                        and gsh == (val | (lock0 << 3))
-                        and gm == KEY_MAGIC_BYTE
-                        and calls == ["pack", "commit", "resync", "beep"])
-                if not good:
-                    ok_rem = False
-                    bad_rem.append("state=%d→val=%d sh=%02X calls=%s" % (state0, val, gsh, calls))
-            out.append((ok_rem, "Unicorn 远程 KEY 切态：ZOOM_LOCK=1 时 +0x1D 写成 value|bit3"
-                        "（value 1→0x09、0→0x08），仍执行 pack/commit/resync/beep%s"
-                        % ("" if ok_rem else "；异常: " + "; ".join(bad_rem))))
-        else:
-            out.append((True, "Unicorn 远程 KEY 切态：本配置未注入远程段，跳过行为项"
-                        "（静态 _verify_remote_static 已核对段为空白/原版）"))
 
         # ---- 本机第 14 项点击（click14 已迁到填充带）：bit3 同样必须保留 ----
         ok_clk, bad_clk = True, []
@@ -9413,8 +8771,6 @@ def verify(patched: bytes, key: int, full: bool = True, options: dict | None = N
         results += _verify_disabled(patched, [(va, o) for va, o, _d in BADGE_PATCH_SITES],
                                     "主屏徽标")
 
-    # 远程 KEY/AR 开关静态（key_menu14 且 remote_key_ar 开：段字节/调用链/重叠/分发门控；关：段为空白）
-    results += _verify_remote_static(patched, opts)
     results += _verify_zoom_static(patched, key, opts)
 
     if not full:
@@ -9435,8 +8791,6 @@ def verify(patched: bytes, key: int, full: bool = True, options: dict | None = N
     # ---- 2b-c) Unicorn 调用级：同步字即时重下发（关 KEY 免重启恢复原版引闪）
     results += _verify_resync_uc(patched, key)
 
-    # ---- 2b-d) Unicorn 调用级：远程 KEY/AR 全链路（真实 RX 入口 → 两 A9 处理器 → 远程段）
-    results += _verify_remote_uc(patched, key, opts)
     if zoom_auto:
         results += _verify_zoom_uc(patched, key, bool(opts["key_menu14"]))
 

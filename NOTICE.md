@@ -23,8 +23,8 @@
   （`ar_secret_context` 当前值），避免同进程先兼容模式再切独立 AR 密钥时复用到旧字节。
 - `engine/macflash/*`：包引用整理为 `macflash.*` 相对包导入，以适配独立项目目录。
 - `server.py`：新增本地 HTTP 服务、固件上传校验、生成/下载/校验接口、设备扫描与刷写
-  安全闸门。仅保留 5 个设备选项；`remote_key_ar` 与 `pct_adc_debug` 从网页和接口中剥离，
-  生成时强制关闭。
+  安全闸门。仅保留 5 个设备选项；`remote_key_ar` 已从引擎中删除，`pct_adc_debug`
+  从网页和接口中剥离，生成时强制关闭。
 - `static/`：新增单页网页界面（HTML/CSS/JS，无外部资源）。
 - `tests/test_server.py`：新增本地接口自动化测试（不发送真实 USB 写命令）。
 - `README.md`、`DISCLAIMER.md`、启动脚本与依赖清单。

@@ -94,17 +94,16 @@ MAX_JSON_BODY = 1 * 1024 * 1024
 MAX_BUILDS = 12
 SERVER_VERSION = "1.0.0"
 
-# 极简工具只暴露这 5 个设备选项；远程 KEY/AR 属性帧接收（remote_key_ar）与
-# 电量 ADC 标定（pct_adc_debug）按需求剥离，生成时强制关闭，不接受网页传入。
+# 极简工具只暴露这 5 个设备选项；电量 ADC 标定（pct_adc_debug）按需求剥离，
+# 生成时强制关闭，不接受网页传入。远程 KEY/AR 属性帧接收已从引擎中删除。
 TOOL_OPTION_IDS = ("key_menu14", "zoom_auto", "badge", "overdrive_11", "min_power")
 _DEVICE_OPTION_BY_ID = {opt.get("id"): opt for opt in DEVICE.get("options", [])}
 TOOL_OPTION_SCHEMAS = tuple(
     _DEVICE_OPTION_BY_ID[oid] for oid in TOOL_OPTION_IDS if oid in _DEVICE_OPTION_BY_ID
 )
-TOOL_STRIPPED_OPTIONS = {"remote_key_ar": False, "pct_adc_debug": False}
+TOOL_STRIPPED_OPTIONS = {"pct_adc_debug": False}
 STRIPPED_OPTION_MESSAGE = (
-    "本极简工具已剥离「远程 KEY/AR 属性帧接收」与「电量 ADC 标定」选项，"
-    "生成时会强制关闭这两项"
+    "本极简工具已剥离「电量 ADC 标定」选项，生成时会强制关闭该项"
 )
 
 
@@ -163,7 +162,7 @@ def _parse_key(text, *, strict: bool = True) -> int:
 
 
 def _normalize_options(raw) -> dict:
-    """把网页传入的 5 个工具选项合并进引擎选项，并强制关闭被剥离的两项。"""
+    """把网页传入的 5 个工具选项合并进引擎选项，并强制关闭被剥离的项。"""
     if raw is None:
         raw = {}
     if not isinstance(raw, dict):
