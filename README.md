@@ -25,25 +25,20 @@
 
 ## 与上游原始仓库 AD100 Pro II 的功能对比
 
-对照基准为 [godox-firmware-lab](https://github.com/shengmojiaogexing/godox-firmware-lab) 中的 `keypatch/devices/ad100proii.py`（`main` @ `3ae9b08`）。本项目的 `engine/devices/ad100proii.py` 是从该设备模块派生的独立副本，功能差异如下：
+对照基准为 [godox-firmware-lab](https://github.com/shengmojiaogexing/godox-firmware-lab) 中的 `keypatch/devices/ad100proii.py`（`main` @ `3ae9b08`）。上游该设备只声明 4 个选项：`key_menu14` / `badge` / `min_power` / `overdrive_11`。本项目的 `engine/devices/ad100proii.py` 是从该模块派生的独立副本，功能差异集中在以下几项：
 
 | 能力 | 上游原始仓库 `ad100proii` | 本项目 `ad100p2-miniflash` |
 |---|---|---|
-| 交付形态 | 多机型 CLI / Studio 中的一个设备条目 | 单设备独立本地网页工具，仅支持 AD100 Pro II V1.07 |
-| 私有同步字 `KEY ^ (ID & 0x7F)` + 双 CC2500 同步字入口 | 支持 | 支持 |
-| 菜单第 14 项 OFF / ON / AR 三态、点按即时生效并掉电保存 | 支持（上游 `docs/设备清单.md` 仍留「复用 Delay」旧描述，代码已改为第 14 项） | 支持 |
-| **AR 真抗重放**：12 B SPECK-64/128 滚动码 + 32-bit MAC + 白化/频偏 + `ATK` 红字告警 | 未启用（上游选项说明写明「AR 与 ON 同值，抗重放尚未启用」） | **已启用**，含 `RXBYTES≥12` 门禁与 `AR_RF_READY` 启动期门闩 |
+| **AR 真抗重放**：12 B SPECK-64/128 滚动码 + 32-bit MAC + 白化/频偏 + `ATK` 红字告警 | 未启用（选项说明写明「AR 与 ON 同值，抗重放尚未启用」） | **已启用**，含 `RXBYTES≥12` 门禁与 `AR_RF_READY` 启动期门闩 |
 | 主屏徽标 | KEY 金色 / AR 青色 | KEY 金色 / AR 青色 / **ATK 红色** |
 | **焦距 AUTO 档与手动锁定**（`zoom_auto`） | 无 | 支持：AUTO 专用字库、标签 80px、mm 右移；可切换手动档并掉电记忆 |
 | **主屏电量百分比与跌落刷新保护** | 无 | 支持：复用原厂 ADC 二级中值，保留原厂 4 档格子，含跌落确认与限幅 |
-| 最低功率档 `min_power`（`256` / `512` / `1024`） | 支持，默认 `1024` | 支持，同三档 |
-| `overdrive_11`（1.1/1 满放档） | 支持 | 支持 |
-| `remote_key_ar`（远程 KEY/AR 属性帧接收） | 可选开关 | **已剥离**，网页不显示、接口拒绝、生成时强制关闭 |
-| `pct_adc_debug`（电量原始 ADC 标定显示） | 可选开关 | **已剥离**，网页不显示、接口拒绝、生成时强制关闭 |
-| 离线校验 | 由 CLI / Studio 按需触发 | 每次生成自动执行完整离线校验（默认选项 121 项） |
-| 刷写通道 | Studio / CLI + 官方 G3 工具 | 内置 `0483:572B` HID legacy 协议与人工确认闸门 |
 
-归纳：**本项目是上游 AD100 Pro II 引擎的「功能增强 + 交互收敛」独立版**——补齐了真 AR 抗重放、焦距 AUTO 与锁定、电量百分比及刷新保护；同时按极简工具定位剥离远程切换与 ADC 调试两个选项，页面只保留 5 个本地设备选项。两者都不分发原厂固件，输出补丁长度同为 `368,640 B`（原厂 `357,004 B` 尾部延长），刷后均可用官方 G3 工具回刷 V1.07 原厂固件。
+两边一致的部分：私有同步字 `KEY ^ (ID & 0x7F)` 与双 CC2500 入口、菜单第 14 项 OFF / ON / AR 三态掉电保存、`min_power`（`256` / `512` / `1024`，默认 `1024`）、`overdrive_11`（1.1/1），输出补丁长度同为 `368,640 B`（原厂 `357,004 B` 尾部延长），且都不分发原厂固件、可用官方 G3 工具回刷 V1.07。
+
+`remote_key_ar` 与 `pct_adc_debug` 在上游 `ad100proii` 中本来就不存在；本项目同样不提供（网页不显示、接口拒绝、生成时强制关闭），页面保留 5 个本地选项，这属于工具边界而非相对上游的差异。
+
+> 注：上游 `docs/设备清单.md` 该行仍写「复用菜单 Delay / 延时」作为密钥开关，与代码已改为第 14 项不一致，以 `keypatch/devices/ad100proii.py` 为准。
 
 ## 环境要求
 
