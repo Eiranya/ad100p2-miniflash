@@ -1,0 +1,4 @@
+# 生成补丁只使用标准库；以下依赖用于完整离线校验（capstone/unicorn）和 USB HID 刷写（hidapi）。
+capstone>=5.0
+unicorn>=2.0
+hidapi>=0.15.0

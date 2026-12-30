@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0b0d10">
+  <title>AD100 Pro II · 极简网页刷机台</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到主要内容</a>
+
+  <svg class="svg-sprite" aria-hidden="true" focusable="false">
+    <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13.2 2 4.8 13.1h6L10.2 22l9.1-11.7h-6.4L13.2 2Z"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 3v11m0 0 4.2-4.2M12 14l-4.2-4.2M4 16.5V19a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2.5"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m4.5 12.5 5 5L19.5 6.5"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5M6.1 7.8A7.5 7.5 0 0 1 19.7 10M4.3 14A7.5 7.5 0 0 0 17.9 16.2"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m0 0 4.2-4.2M12 15l-4.2-4.2M4 19h16"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="11" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h2"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3.5 2.8 20h18.4L12 3.5ZM12 9v5.5M12 17.6v.4"/></symbol>
+    <symbol id="i-chip" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2.5V6m6-3.5V6M9 18v3.5M15 18v3.5M2.5 9H6m-3.5 6H6M18 9h3.5M18 15h3.5"/></symbol>
+  </svg>
+
+  <div class="page-glow page-glow-amber" aria-hidden="true"></div>
+  <div class="page-glow page-glow-cyan" aria-hidden="true"></div>
+
+  <header class="site-head">
+    <div class="brand-block">
+      <p class="brand-kicker"><span class="kicker-rule"></span> GODOX <span class="kicker-sep">/</span> PHOTON BENCH <span class="kicker-no">NO. 100</span></p>
+      <h1 aria-label="AD100 Pro II">
+        <span class="title-ad">AD100</span>
+        <span class="title-slash" aria-hidden="true">/</span>
+        <span class="title-pro">PRO II</span>
+      </h1>
+      <p class="subtitle">极简网页刷机台 <span class="subtitle-sep" aria-hidden="true">·</span> <span class="subtitle-accent">仅此一灯</span> <span class="subtitle-sep" aria-hidden="true">·</span> 本地 KEY / AR 三态开关</p>
+    </div>
+    <div class="head-side">
+      <div class="spec-strip" aria-label="工具规格">
+        <span class="spec-chip">V1.07 原厂固件</span>
+        <span class="spec-chip">127.0.0.1 本机</span>
+        <span class="spec-chip spec-chip-accent">单机型闸门</span>
+      </div>
+      <div class="status-row" aria-live="polite">
+        <div class="status-cell">
+          <span class="led" id="led-firmware" data-on="false"></span>
+          <span class="status-label">原厂</span>
+          <strong id="status-firmware">未载入</strong>
+        </div>
+        <div class="status-cell">
+          <span class="led" id="led-build" data-on="false"></span>
+          <span class="status-label">补丁</span>
+          <strong id="status-build">未生成</strong>
+        </div>
+        <div class="status-cell">
+          <span class="led" id="led-usb" data-on="false"></span>
+          <span class="status-label">USB</span>
+          <strong id="status-usb">待扫描</strong>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" class="layout">
+    <section class="col-main" aria-label="固件与参数">
+      <!-- 01 原厂固件 -->
+      <article class="panel panel-source reveal">
+        <header class="panel-head">
+          <span class="step-num">01</span>
+          <div class="panel-title-wrap">
+            <h2>载入原厂固件</h2>
+            <p class="panel-kicker">SOURCE <span>/</span> DROP ORIGINAL</p>
+          </div>
+          <span class="panel-tag" id="source-tag">等待拖入</span>
+        </header>
+
+        <div id="dropzone" class="dropzone" role="button" tabindex="0"
+             aria-label="拖入或点击选择 AD100 Pro II V1.07 原厂固件">
+          <input id="file-input" type="file" accept=".bin,application/octet-stream" hidden>
+          <div id="drop-idle" class="drop-idle">
+            <div class="drop-icon"><svg class="icon icon-lg"><use href="#i-upload"></use></svg></div>
+            <strong>把原厂固件拖到这里</strong>
+            <span>或点击选择 <b>.bin</b> 文件</span>
+            <em class="mono">AD100ProII_RF433V1_07.bin <span class="dot">·</span> 357,004 B</em>
+          </div>
+          <div id="drop-loaded" class="drop-loaded" hidden>
+            <div class="file-mark" aria-hidden="true"><svg class="icon icon-lg"><use href="#i-check"></use></svg></div>
+            <div class="file-copy">
+              <span class="file-kicker">AD100 Pro II <span class="dot">·</span> 原厂 V1.07 已校验</span>
+              <strong id="file-name" class="file-name mono">—</strong>
+              <span id="file-meta" class="file-meta mono">—</span>
+            </div>
+            <span class="file-replace">点击更换文件</span>
+          </div>
+        </div>
+        <p id="source-error" class="inline-error" role="alert" hidden></p>
+        <p class="panel-footnote">只认这份原厂固件的长度与 SHA-256；文件只在当前本机服务的内存中处理，不上传外网。原厂文件本身就是回刷备份，请保留在本地。</p>
+      </article>
+
+      <!-- 02 参数 -->
+      <article class="panel panel-params reveal">
+        <header class="panel-head">
+          <span class="step-num">02</span>
+          <div class="panel-title-wrap">
+            <h2>调整参数</h2>
+            <p class="panel-kicker">PARAMETERS <span>/</span> SAME ENGINE AS STUDIO</p>
+          </div>
+          <span class="panel-tag" id="params-tag">默认值</span>
+        </header>
+
+        <div class="param-grid">
+          <div class="field-block">
+            <label class="field-label" for="key-input">
+              <span>私有密钥</span>
+              <span class="field-label-en mono">SYNC WORD · 16-BIT</span>
+            </label>
+            <div class="key-row">
+              <div class="key-input-wrap">
+                <span class="input-prefix mono" aria-hidden="true">0x</span>
+                <input id="key-input" class="key-input mono" type="text" value=""
+                       inputmode="text" autocomplete="off" autocapitalize="characters"
+                       spellcheck="false" placeholder="随机密钥" aria-describedby="key-feedback">
+              </div>
+              <button type="button" class="btn btn-soft" id="btn-key-random">随机</button>
+            </div>
+            <div class="field-meta">
+              <span id="key-feedback" class="field-feedback" role="status">正在获取随机密钥…</span>
+              <span id="key-sync" class="field-meta-mono mono">SYNC1 — / SYNC0 —</span>
+            </div>
+            <details class="mini-details">
+              <summary>用口令派生 16-bit 密钥</summary>
+              <div class="derive-row">
+                <input id="passphrase-input" class="mono" type="text" placeholder="输入口令" autocomplete="off" spellcheck="false" aria-label="密钥派生口令">
+                <button type="button" class="btn btn-soft btn-sm" id="btn-key-derive">派生</button>
+              </div>
+              <p class="mini-details-note">与 Studio 同一规则：SHA-256 前 2 字节，跳过冲突值。灯与引闪器必须填同一个 16-bit 密钥。</p>
+            </details>
+          </div>
+
+          <div class="field-block">
+            <label class="field-label" for="ar-secret-input">
+              <span>AR 独立密钥 <em class="optional">可选</em></span>
+              <span class="field-label-en mono">128-BIT / PASSPHRASE</span>
+            </label>
+            <div class="ar-row">
+              <input id="ar-secret-input" class="ar-input mono" type="text"
+                     placeholder="留空兼容旧版；32 位 HEX 或口令" autocomplete="off"
+                     autocapitalize="characters" spellcheck="false" aria-describedby="ar-feedback">
+              <div class="ar-actions">
+                <button type="button" class="btn btn-soft btn-sm" id="btn-ar-random">随机 128-bit</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-ar-file">从文件派生</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-ar-clear">清空</button>
+                <input id="ar-file-input" type="file" hidden accept=".txt,.key,.json,text/plain,application/octet-stream">
+              </div>
+            </div>
+            <div class="field-meta">
+              <span id="ar-badge" class="ar-badge is-legacy mono">兼容模式 (16-bit)</span>
+              <span id="ar-feedback" class="field-feedback">留空则沿用旧版 16-bit 派生</span>
+            </div>
+            <p class="field-note">开启 AR 三态后生效。同一套引闪器与闪光灯必须使用相同的 16-bit 密钥与 AR 安全密钥。AR 独立密钥默认留空（兼容模式）；点击私有密钥的「随机」只生成 16-bit 私有密钥，不会写入 AR 密钥；短口令建议 ≥ 8 位；从文件派生取文件原始字节 SHA-256 的前 128 位。</p>
+          </div>
+        </div>
+
+        <div class="options-head">
+          <div>
+            <h3>设备选项 <span class="mono">OPTIONS</span></h3>
+            <p>全部选项与当前 Studio 的 AD100 Pro II 补丁 schema 同源，默认值也保持一致。</p>
+          </div>
+          <span class="options-hint" id="options-hint">加载中…</span>
+        </div>
+        <div id="options-grid" class="options-grid" aria-live="polite"></div>
+      </article>
+
+      <!-- 生成 -->
+      <article class="panel panel-build reveal">
+        <header class="panel-head panel-head-compact">
+          <span class="step-num step-num-action"><svg class="icon"><use href="#i-bolt"></use></svg></span>
+          <div class="panel-title-wrap">
+            <h2>生成并校验补丁</h2>
+            <p class="panel-kicker">BUILD <span>/</span> VERIFY IN MEMORY</p>
+          </div>
+          <span class="panel-tag" id="build-tag">待生成</span>
+        </header>
+
+        <div class="generate-bar">
+          <button type="button" class="btn btn-primary btn-generate" id="btn-generate" disabled>
+            <svg class="icon" aria-hidden="true"><use href="#i-bolt"></use></svg>
+            <span id="btn-generate-label">生成并校验补丁固件</span>
+          </button>
+          <span class="generate-note" id="generate-hint">先拖入原厂固件</span>
+        </div>
+
+        <div id="generate-status" class="generate-status" hidden aria-live="polite">
+          <span class="spinner" aria-hidden="true"></span>
+          <div>
+            <strong id="generate-status-main">正在生成补丁并执行完整离线校验…</strong>
+            <span id="generate-status-sub">约需 1–2 分钟 · 不要关闭页面</span>
+          </div>
+          <span id="generate-elapsed" class="generate-elapsed mono">0.0s</span>
+        </div>
+        <p id="build-error" class="inline-error" role="alert" hidden></p>
+
+        <div id="build-result" class="build-result" hidden>
+          <div class="build-result-head">
+            <div class="build-ok-mark" aria-hidden="true"><svg class="icon"><use href="#i-check"></use></svg></div>
+            <div class="build-result-title">
+              <span class="build-kicker">READY TO FLASH <span class="dot">·</span> 固件已生成</span>
+              <strong id="build-name" class="mono">—</strong>
+            </div>
+            <a id="build-download" class="btn btn-soft btn-download" href="#" download>
+              <svg class="icon" aria-hidden="true"><use href="#i-download"></use></svg>下载 .bin
+            </a>
+          </div>
+          <dl class="build-facts">
+            <div><dt>大小</dt><dd id="build-size" class="mono">—</dd></div>
+            <div><dt>补丁日志</dt><dd id="build-patches" class="mono">—</dd></div>
+            <div><dt>离线校验</dt><dd id="build-verify" class="mono">—</dd></div>
+            <div><dt>AR 等级</dt><dd id="build-ar" class="mono">—</dd></div>
+          </dl>
+          <div class="sha-row">
+            <span class="sha-label">SHA-256</span>
+            <code id="build-sha" class="mono">—</code>
+            <button type="button" class="btn btn-ghost btn-xs" id="btn-copy-sha">复制</button>
+          </div>
+          <p class="build-stale" id="build-stale" hidden>参数或原厂固件已改动，这个补丁已过期，请重新生成后再刷写。</p>
+        </div>
+      </article>
+    </section>
+
+    <aside class="col-side" aria-label="USB 刷写">
+      <article class="panel panel-flash reveal">
+        <header class="panel-head">
+          <span class="step-num">03</span>
+          <div class="panel-title-wrap">
+            <h2>写入设备</h2>
+            <p class="panel-kicker">FLASH <span>/</span> 0483:572B HID</p>
+          </div>
+          <span class="panel-tag" id="flash-tag">待机</span>
+        </header>
+
+        <div class="device-box">
+          <div class="device-head">
+            <span class="led led-lg" id="device-led" data-on="false"></span>
+            <div class="device-copy">
+              <strong id="device-title">尚未扫描</strong>
+              <span id="device-sub">请将 AD100 Pro II 置于升级模式后连接 USB</span>
+            </div>
+            <button type="button" class="btn btn-soft btn-sm" id="btn-scan">
+              <svg class="icon" id="scan-icon" aria-hidden="true"><use href="#i-refresh"></use></svg>扫描
+            </button>
+          </div>
+          <div id="device-detail" class="device-detail" hidden></div>
+          <p id="device-error" class="inline-error" role="alert" hidden></p>
+        </div>
+
+        <div class="confirm-box">
+          <label class="checkline" for="confirm-model">
+            <input type="checkbox" id="confirm-model">
+            <span class="custom-check" aria-hidden="true"><svg class="icon"><use href="#i-check"></use></svg></span>
+            <span class="check-copy">
+              <strong>我已确认当前设备是 AD100 Pro II</strong>
+              <small>legacy 刷写协议不上报具体机型；当前工具只用这道人工确认阻止误刷其他 0483:572B 设备。刷错可能变砖。</small>
+            </span>
+          </label>
+        </div>
+
+        <div class="flash-action">
+          <button type="button" class="btn btn-danger btn-flash" id="btn-flash" disabled>
+            <svg class="icon" aria-hidden="true"><use href="#i-bolt"></use></svg>
+            <span>写入 AD100 Pro II</span>
+          </button>
+          <p class="gate-hint" id="flash-gate-hint">等待原厂固件与补丁固件</p>
+        </div>
+
+        <p id="flash-error" class="inline-error" role="alert" hidden></p>
+
+        <div id="flash-progress" class="flash-progress" hidden aria-live="polite">
+          <div class="progress-head">
+            <span id="flash-progress-label" class="mono">WRITING</span>
+            <strong id="flash-percent" class="mono">0%</strong>
+          </div>
+          <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress-bar"><span id="progress-fill"></span></div>
+          <p id="flash-message" class="progress-message">准备写入…</p>
+          <p id="flash-meta" class="progress-meta mono">0 / 360 块 · 0.0s</p>
+        </div>
+
+        <div class="safety-note">
+          <svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+          <p><strong>刷写中不要断电、拔线、切走 USB 或关闭本页。</strong>完成后设备会离开升级模式；请断电重启后检查第 14 项菜单与本地 KEY/AR 三态。若无法开机，断开后回到升级模式，用官方 G3 工具或兼容刷写器刷回你刚才拖入的 <span class="mono">V1.07</span> 原厂固件。</p>
+        </div>
+      </article>
+
+      <div class="side-note reveal" aria-hidden="false">
+        <span class="side-note-mark mono">NOTE</span>
+        <p>本页是 AD100 Pro II 的切片：固件引擎随附在本项目 engine/ 中，刷写协议来自 macflash。页面不连接任何外部网络。</p>
+      </div>
+    </aside>
+  </main>
+
+  <footer class="site-foot">
+    <span class="mono">AD100 PRO II <span class="dot">·</span> MINI FLASH <span class="dot">·</span> V1.0</span>
+    <span>仅供自有设备研究与维护使用 <span class="dot">·</span> 刷机风险自负</span>
+  </footer>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

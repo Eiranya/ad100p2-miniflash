@@ -1,0 +1,21 @@
+# Python / 本地环境
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# 固件二进制：原厂固件与补丁产物都不进仓库
+firmware/
+*.bin
+
+# 系统与临时文件
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.log
+*.tmp
+
+# 本机上传交接文档，不随仓库分发
+HANDOFF_GITHUB.md
